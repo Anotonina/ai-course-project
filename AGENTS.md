@@ -4,7 +4,7 @@
 Educational starter project for Redev AI agents module. An adaptive React task board with three columns: "To Do", "In Progress", and "Done". Data stored locally in browser, works without a server.
 
 
-Before committing: `npm run check && npm run build`
+Before completing a task, run npm run check and npm run build.
 
 ## Architecture & Layers
 
@@ -18,7 +18,7 @@ Before committing: `npm run check && npm run build`
 - Add new domain types in `features/tasks/model/`. Update `task.ts` and export types.
 - Add new repository methods in `TaskRepository` interface, then implement in `localStorageTaskRepository.ts`.
 - Keep domain layer pure (no React, no side effects).
-- UI components should only know about repository interface, not concrete implementation.
+- For displaying tasks and calculating derived metrics, use the task list already loaded in TaskBoard and pass it to components via props. Do not read localStorage directly in UI components. Use TaskRepository to load and modify tasks.
 - Use CSS Modules (`*.module.css`) for scoped styling.
 - Feature components go in `features/tasks/components/`; legacy components remain in `components/`.
 
@@ -34,7 +34,7 @@ Before committing: `npm run check && npm run build`
 ## Logging & Debugging
 
 - No console logging in production code (remove before building).
-- For debugging, use browser DevTools → Application → Local Storage (key: `tasks`).
+- For debugging, use browser DevTools → Application → Local Storage (key: redev-task-board:v1).
 - Test reset: Use "Reset Data" button in UI to restore seed tasks.
 
 ## Platform Compatibility

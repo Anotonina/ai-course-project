@@ -1,6 +1,6 @@
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin: 0 0 24px;
 }
@@ -14,6 +14,12 @@
   background: #fff;
   font-weight: 800;
   box-shadow: 0 8px 18px rgba(23, 32, 51, 0.04);
+}
+
+@media (min-width: 640px) and (max-width: 899px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 639px) {

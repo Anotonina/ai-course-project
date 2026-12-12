@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Task } from '../features/tasks/model/task'
 import { createLocalStorageTaskRepository, TASK_STORAGE_KEY } from '../services/localStorageTaskRepository'
 import type { TaskRepository } from '../services/taskRepository'
@@ -38,6 +38,16 @@ function createRepositoryDouble(overrides: Partial<TaskRepository> = {}): TaskRe
 }
 
 describe('App', () => {
+  // Дата зафиксирована, чтобы счётчик «Просрочено» не зависел от системных часов.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 12, 12))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('reports board totals from persisted data', async () => {
     const user = userEvent.setup()
     const repository = createLocalStorageTaskRepository(localStorage, {
@@ -50,20 +60,39 @@ describe('App', () => {
     expect(await screen.findByText('Всего задач: 6')).toBeInTheDocument()
     expect(screen.getByText('В работе: 2')).toBeInTheDocument()
     expect(screen.getByText('Готово: 2')).toBeInTheDocument()
+    expect(screen.getByText('Просрочено: 3')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Переместить: Подготовить релиз' }))
 
     expect(await screen.findByText('В работе: 1')).toBeInTheDocument()
     expect(screen.getByText('Готово: 3')).toBeInTheDocument()
+    expect(screen.getByText('Просрочено: 2')).toBeInTheDocument()
   })
 
-  it('shows zero stats for an invalid persisted envelope', async () => {
+  it('shows the example stats after recovering from invalid persisted data', async () => {
     localStorage.setItem(TASK_STORAGE_KEY, JSON.stringify({ version: 1, tasks: [{ status: 'todo' }] }))
-    render(<App repository={createRepositoryDouble()} />)
+    const repository = createLocalStorageTaskRepository(localStorage)
+    render(<App repository={repository} />)
 
-    expect(screen.getByText('Всего задач: 0')).toBeInTheDocument()
+    expect(await screen.findByText('Всего задач: 6')).toBeInTheDocument()
+    expect(screen.getByText('В работе: 2')).toBeInTheDocument()
+    expect(screen.getByText('Готово: 2')).toBeInTheDocument()
+    expect(screen.getByText('Просрочено: 3')).toBeInTheDocument()
+  })
+
+  it('shows zero stats after the last task is deleted', async () => {
+    const user = userEvent.setup()
+    const repository = createRepositoryDouble()
+    render(<App repository={repository} />)
+    await screen.findByText('Всего задач: 1')
+
+    await user.click(screen.getByRole('button', { name: 'Удалить: Подготовить релиз' }))
+    await user.click(screen.getByRole('button', { name: 'Удалить задачу' }))
+
+    expect(await screen.findByText('Всего задач: 0')).toBeInTheDocument()
     expect(screen.getByText('В работе: 0')).toBeInTheDocument()
     expect(screen.getByText('Готово: 0')).toBeInTheDocument()
+    expect(screen.getByText('Просрочено: 0')).toBeInTheDocument()
   })
 
   it('renders tasks in their status columns after loading', async () => {
@@ -89,6 +118,23 @@ describe('App', () => {
       priority: 'medium',
     }))
     expect(await screen.findByText('Новая задача')).toBeInTheDocument()
+  })
+
+  it('raises the overdue counter when a task with a past due date is created', async () => {
+    const user = userEvent.setup()
+    const repository = createRepositoryDouble({
+      create: vi.fn().mockImplementation(async (input) => ({ ...activeTask, ...input, id: 'task-new', status: 'todo' })),
+    })
+    render(<App repository={repository} />)
+    await screen.findByText('Просрочено: 1')
+
+    await user.click(screen.getByRole('button', { name: 'Новая задача' }))
+    await user.type(screen.getByRole('textbox', { name: 'Название' }), 'Срочная задача')
+    fireEvent.change(screen.getByLabelText('Срок'), { target: { value: '2026-12-11' } })
+    await user.click(screen.getByRole('button', { name: 'Создать' }))
+
+    expect(await screen.findByText('Срочная задача')).toBeInTheDocument()
+    expect(screen.getByText('Просрочено: 2')).toBeInTheDocument()
   })
 
   it('edits the title and priority of an existing task', async () => {
@@ -125,6 +171,23 @@ describe('App', () => {
     }))
     expect(await screen.findByText('Подготовить релиз')).toBeInTheDocument()
     expect(screen.queryByText('Срок: 2026-09-12')).not.toBeInTheDocument()
+    expect(screen.getByText('Просрочено: 0')).toBeInTheDocument()
+  })
+
+  it('raises the overdue counter when an edit sets a past due date', async () => {
+    const user = userEvent.setup()
+    const repository = createRepositoryDouble({
+      load: vi.fn().mockResolvedValue({ tasks: [{ ...activeTask, dueDate: undefined }], recovered: false }),
+    })
+    render(<App repository={repository} />)
+    await screen.findByText('Подготовить релиз')
+    expect(screen.getByText('Просрочено: 0')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Редактировать: Подготовить релиз' }))
+    fireEvent.change(screen.getByLabelText('Срок'), { target: { value: '2026-12-11' } })
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(await screen.findByText('Просрочено: 1')).toBeInTheDocument()
   })
 
   it('moves a task to the next status with an accessible button', async () => {
@@ -162,6 +225,24 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Восстановить задачи' }))
 
     expect(repository.reset).toHaveBeenCalledOnce()
+  })
+
+  it('restores the overdue counter after resetting the board', async () => {
+    const user = userEvent.setup()
+    const repository = createLocalStorageTaskRepository(localStorage, {
+      createId: () => 'task-new',
+      now: () => '2026-12-12T12:00:00.000Z',
+    })
+    await repository.reset()
+    await repository.create({ title: 'Срочная задача', description: '', priority: 'high', dueDate: '2026-12-11' })
+    render(<App repository={repository} />)
+
+    expect(await screen.findByText('Просрочено: 4')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Восстановить пример' }))
+    await user.click(screen.getByRole('button', { name: 'Восстановить задачи' }))
+
+    expect(await screen.findByText('Просрочено: 3')).toBeInTheDocument()
   })
 
   it('shows a recovery notice returned by the repository', async () => {
